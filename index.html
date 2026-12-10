@@ -259,7 +259,7 @@ const plain=o=>JSON.parse(JSON.stringify(o));
 function put(c,o){S[c][o.id]=o;if(mode==='db'){db.collection(c).doc(o.id).set(plain(o)).catch(werr)}else saveLocal();render()}
 function delDoc(c,id){delete S[c][id];if(mode==='db'){db.collection(c).doc(id).delete().catch(werr)}else saveLocal();render()}
 function putCfg(cfg,what){S.cfg=cfg;if(mode==='db'){db.collection('cfg').doc('main').set(plain(cfg)).catch(werr)}else saveLocal();if(what)log(what);render()}
-function werr(e){toast('Speichern nicht möglich: '+(e&&e.message?e.message:'keine Schreibrechte'))}
+function werr(e){toast('Speichern nicht möglich. Du kannst nur zuschauen: bitte lass dich per E-Mail als Mitwirkender einladen.')}
 function log(text){const o={id:uid('g'),ts:Date.now(),who:me()?me().name:'',text};put('log',o)}
 function feed(text){put('feed',{id:uid('f'),ts:Date.now(),text,by:sess.p||''})}
 async function resetDemo(){
