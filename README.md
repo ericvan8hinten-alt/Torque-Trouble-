@@ -10,9 +10,13 @@ Erste Testversion: eine einzelne Datei `index.html`, die ohne Installation im Br
   Dort sind die Daten zwischen allen angemeldeten Testern geteilt: eine Rückfrage vom Mechatroniker ploppt beim Werkstattleiter auf einem anderen Handy auf.
 - Lokal: `index.html` im Browser öffnen. Dann speichert die App nur auf diesem Gerät (Testmodus).
 
+## Mitarbeiter einladen
+
+Der Link oben öffnet nur für eingeladene Personen. In Claude auf der App-Seite oben „Teilen“ wählen, die E-Mail-Adresse eintragen und als Rolle mindestens „Mitwirkender“ (Contributor) vergeben, damit die Person auch antworten und Aufgaben abhaken kann. Wer noch kein Claude-Konto hat, legt beim Öffnen des Links kostenlos eines an.
+
 ## Was drin ist
 
-- Rollenwahl mit Beispielpersonen, separater Administrator-Zugang für Geschäftsführung und Standortleiter
+- Anmeldung: einmal registrieren (Name, Rolle, Standort), danach automatische Wiedererkennung über das Claude-Konto; Rollenwahl bei mehreren Rollen, separater Administrator-Zugang für Geschäftsführung und Standortleiter
 - Je Rolle vier Kacheln im 2×2-Raster, Fahrzeuge als breite Balken, unten „Jetzt reagieren“ (Führung) oder „Soforthilfe“ (Mitarbeiter)
 - Statusfarben lila (geplant), grün (läuft), gelb (braucht Aufmerksamkeit), rot (blockiert), immer mit Klartext
 - Nur zwei Ebenen: Startbildschirm und Fahrzeugakte, Home-Knopf immer unten

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Torque Trade App</title>
-<meta name="claude:search" content="Arbeits-App für einen Autohandel mit Werkstatt und Aufbereitung. Man wählt eine Rolle, sieht vier Kacheln, Fahrzeuge als Balken mit Statusfarben und beantwortet Rückfragen und Freigaben als Pop-up mit Antwortvorschlägen. Dazu Check-in, Zeiterfassung, Cockpit mit fünf Ampeln, Punkte, Tagesquest und ein Admin-Bereich. Ähnlich einem Dealer-Management-System oder Werkstattplaner.">
+<meta name="claude:search" content="Arbeits-App für einen Autohandel mit Werkstatt und Aufbereitung. Man registriert sich mit Name, Rolle und Standort, wählt eine Rolle, sieht vier Kacheln, Fahrzeuge als Balken mit Statusfarben und beantwortet Rückfragen und Freigaben als Pop-up mit Antwortvorschlägen. Dazu Check-in, Zeiterfassung, Cockpit mit fünf Ampeln, Punkte, Tagesquest und ein Admin-Bereich. Ähnlich einem Dealer-Management-System oder Werkstattplaner.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -264,6 +264,7 @@ function log(text){const o={id:uid('g'),ts:Date.now(),who:me()?me().name:'',text
 function feed(text){put('feed',{id:uid('f'),ts:Date.now(),text,by:sess.p||''})}
 async function resetDemo(){
  const sd=seed();
+ for(const p of Object.values(S.staff).filter(x=>x.real)){const q=sd.staff.find(x=>x.id===p.id);const keep={name:p.name,uid:p.uid||null,roles:p.roles,loc:p.loc,real:true};if(q)Object.assign(q,keep);else sd.staff.push(Object.assign({id:p.id,points:0,done:0,doneDay:today(),fast:0,checkin:null,workedMin:0,noRework:0},keep))}
  if(mode==='db'){
   for(const c of COLLS)for(const id of Object.keys(S[c]))await db.collection(c).doc(id).delete().catch(()=>{});
   await db.collection('cfg').doc('main').set(plain(sd.cfg)).catch(werr);
@@ -291,7 +292,7 @@ async function connect(){
 }
 
 // ---------- Sitzung ----------
-let sess={r:null,p:null,loc:'alle'};
+let sess={r:null,p:null,loc:'alle',out:false};let myUid=null;
 try{sess=Object.assign(sess,JSON.parse(localStorage.getItem('tt-sess')||'{}'))}catch(e){}
 const saveSess=()=>{try{localStorage.setItem('tt-sess',JSON.stringify(sess))}catch(e){}};
 const me=()=>S.staff[sess.p];
@@ -328,7 +329,7 @@ function advance(v,txt){
  const from=stageName(v);v.stage++;
  if(v.runBy&&v.runStart){v.istH=+(v.istH+(Date.now()-v.runStart)/36e5).toFixed(1)}
  v.runBy=null;v.runStart=null;v.state=done(v)?'run':'plan';v.note='';v.rework=v.rework&&v.stage<=3;
- const role=stageRole(v);if(role){const cand=Object.values(S.staff).find(p=>p.roles.includes(role)&&p.loc===v.loc)||Object.values(S.staff).find(p=>p.roles.includes(role));if(cand)v.owner=cand.id}
+ const role=stageRole(v);if(role){const pool=Object.values(S.staff).filter(p=>p.roles.includes(role)).sort((a,b)=>(b.real?1:0)-(a.real?1:0));const cand=pool.find(p=>p.loc===v.loc)||pool[0];if(cand)v.owner=cand.id}
  if(v.kind==='bestand'&&stageName(v)==='Online')v.online=Date.now();
  if(v.kind==='bestand'&&stageName(v)==='Eingangsprüfung'&&!v.ankauf)v.ankauf=Date.now();
  v.hist.push({ts:Date.now(),who:me()?me().name:'',text:(txt||from+' erledigt')+' → '+stageName(v)});
@@ -412,20 +413,39 @@ const aufListe=()=>vehs().filter(v=>stageRole(v)==='au'&&!done(v)&&(v.owner===se
 let tilesCache=[];
 function render(){
  if(!S.cfg){$('#app').innerHTML='<div class="start"><h1>Torque Trade App</h1><p>Wird geladen …</p></div>';return}
- if(!sess.r||!me()||!(me().roles.includes(sess.r)||(sess.r==='admin'&&me().roles.some(x=>x==='gf'||x==='sl')))){renderStart();return}
+ if(myUid&&!sess.out){const u=Object.values(S.staff).find(p=>p.uid===myUid);if(u&&sess.p!==u.id){sess.p=u.id;sess.r=u.roles.length===1?u.roles[0]:null;saveSess()}}
+ if(!sess.p||!me()){renderRegister();return}
+ if(!sess.r||!(me().roles.includes(sess.r)||(sess.r==='admin'&&me().roles.some(x=>x==='gf'||x==='sl')))){renderRoles();return}
  renderHome();rerenderSheet();checkPop();
 }
-function renderStart(){
- $('#dock').hidden=true;
+const startTop=()=>`<div class="top"><div class="toprow"><div class="brand">Torque Trade GmbH<small>Verkauf · Ankauf · Aufbereitung · Werkstatt</small></div><span class="mode">${mode==='db'?'Live geteilt':'Nur dieses Gerät'}</span></div></div>`;
+let reg={roles:[],loc:'nord'};
+function renderRegister(){
+ if(document.activeElement&&document.activeElement.id==='rg-name')return;
+ $('#dock').hidden=true;closeAll();
  const areas=['Übergreifend','Verkauf','Werkstatt','Aufbereitung'];
- const staff=Object.values(S.staff);
- const html=areas.map(a=>`<div class="rgroup"><h3>${a}</h3>${Object.entries(ROLES).filter(([k,r])=>r.area===a&&k!=='admin').map(([k,r])=>{const ps=staff.filter(p=>p.roles.includes(k));return `<div class="rcard"><div><div class="rn">${esc(r.n)} <span class="tag">${r.lvl==='F'?'Führung':'Mitarbeiter'}</span></div><div class="rd">${esc(r.d)}</div></div><div class="chips">${ps.map(p=>`<button class="chip" data-enter="${k}|${esc(p.id)}">${esc(p.name)}</button>`).join('')||'<span class="note">Noch niemand zugeordnet</span>'}</div></div>`}).join('')}</div>`).join('');
- const adm=staff.filter(p=>p.roles.some(x=>x==='gf'||x==='sl'));
- $('#app').innerHTML=`<div class="top"><div class="toprow"><div class="brand">Torque Trade GmbH<small>Verkauf · Ankauf · Aufbereitung · Werkstatt</small></div><span class="mode">${mode==='db'?'Live geteilt':'Nur dieses Gerät'}</span></div></div>
- <div class="start"><h1>Wer arbeitet heute?</h1><p class="note">Tippe auf deinen Namen bei deiner Rolle. Testversion mit Beispieldaten: alle Personen, Fahrzeuge und Beträge sind erfunden.</p>
+ const roleChips=areas.map(a=>`<div class="rgroup"><h3>${a}</h3><div class="chips">${Object.entries(ROLES).filter(([k,r])=>r.area===a&&k!=='admin').map(([k,r])=>`<button class="chip ${reg.roles.includes(k)?'on':''}" data-regrole="${k}">${esc(r.n)}</button>`).join('')}</div></div>`).join('');
+ const staff=Object.values(S.staff).sort((a,b)=>(b.real?1:0)-(a.real?1:0)||a.name.localeCompare(b.name));
+ const a=document.activeElement;const keep=a&&a.id==='rg-name'?a.value:($('#rg-name')?$('#rg-name').value:'');
+ $('#app').innerHTML=`${startTop()}
+ <div class="start"><h1>Anmelden</h1><p class="note">Einmal registrieren: Name, Rolle und Standort. ${myUid?'Danach erkennt dich die App auf deinem Claude-Konto automatisch wieder, auch auf dem Handy.':'Danach merkt sich dieses Gerät, wer du bist.'}</p>
  ${dbEmpty?`<div class="flash">Noch keine Daten gespeichert. <button class="btn sm p" data-act="reset">Beispieldaten laden</button></div>`:''}
- ${html}
- <div class="admincard"><div class="rn" style="font-weight:700;font-size:17px">Administrator-Zugang</div><div class="rd" style="font-size:13.5px;color:#c4c9d1">Separater Zugang für Geschäftsführung oder Standortleiter: Pakete, Werte, Formeln, Rollen und Vorlagen pflegen.</div><div class="chips">${adm.map(p=>`<button class="chip" data-enter="admin|${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div></div></div>`;
+ <label class="lbl" for="rg-name">Dein Name</label><input type="text" id="rg-name" autocomplete="name" placeholder="Vor- und Nachname" value="${esc(keep)}">
+ <span class="lbl">Standort</span><div class="chips">${Object.entries(LOCS).map(([k,n])=>`<button class="chip ${reg.loc===k?'on':''}" data-regloc="${k}">${n}</button>`).join('')}</div>
+ <span class="lbl">Deine Rolle (mehrere möglich)</span>${roleChips}
+ <button class="btn p" data-act="register" style="min-height:56px;font-size:18px">Registrieren und loslegen</button>
+ <p class="note">Testphase: Wer sich registriert, übernimmt die Beispiel-Aufgaben einer erfundenen Person mit derselben Rolle. So hat jeder sofort etwas zu tun.</p>
+ <details class="rcard"><summary class="rn" style="cursor:pointer">Schon dabei? Person wählen</summary><div class="chips" style="margin-top:8px">${staff.map(p=>`<button class="chip" data-pick="${esc(p.id)}">${esc(p.name)}${p.real?'':' (Beispiel)'}</button>`).join('')}</div></details></div>`;
+}
+function renderRoles(){
+ $('#dock').hidden=true;
+ const u=me();const adm=u.roles.some(x=>x==='gf'||x==='sl');
+ $('#app').innerHTML=`${startTop()}
+ <div class="start"><h1>Hallo ${esc(u.name.split(' ')[0])}, als was arbeitest du jetzt?</h1>
+ ${u.roles.map(k=>`<button class="rcard" style="border:0;text-align:left;width:100%" data-role="${k}"><span class="rn">${esc(ROLES[k].n)} <span class="tag">${ROLES[k].lvl==='F'?'Führung':'Mitarbeiter'}</span></span><span class="rd">${esc(ROLES[k].d)}</span></button>`).join('')}
+ ${adm?`<button class="admincard" style="border:0;text-align:left;width:100%" data-role="admin"><span class="rn" style="font-weight:700;font-size:17px">Administrator-Zugang</span><span class="rd" style="font-size:13.5px;color:#c4c9d1">Pakete, Werte, Formeln, Rollen und Vorlagen pflegen.</span></button>`:''}
+ <details class="rcard"><summary class="rn" style="cursor:pointer">Weitere Rolle hinzufügen</summary><div class="chips" style="margin-top:8px">${Object.keys(ROLES).filter(k=>k!=='admin'&&!u.roles.includes(k)).map(k=>`<button class="chip" data-addrole="${k}">${esc(ROLES[k].n)}</button>`).join('')}</div></details>
+ <button class="btn" data-act="logout">Nicht ${esc(u.name.split(' ')[0])}? Andere Person</button></div>`;
 }
 function ringSvg(p){const r=24,c=2*Math.PI*r;return `<svg class="ring" viewBox="0 0 58 58"><circle cx="29" cy="29" r="${r}" fill="none" stroke="var(--panel2)" stroke-width="7"/><circle cx="29" cy="29" r="${r}" fill="none" stroke="${p>=1?'var(--gruen)':'var(--acc)'}" stroke-width="7" stroke-linecap="round" stroke-dasharray="${c*Math.min(1,p)} ${c}" transform="rotate(-90 29 29)"/><text x="29" y="34" text-anchor="middle" font-family="Barlow Semi Condensed" font-weight="700" font-size="16" fill="var(--ink)">${Math.round(Math.min(1,p)*100)}%</text></svg>`}
 function needCount(){let n=myAsks().length;if(isLead(sess.r)&&sess.r!=='admin')n+=relevantV().filter(v=>status(v)[0]==='block').length;
@@ -455,7 +475,7 @@ function renderHome(){
 }
 const fmtH=min=>Math.floor(min/60)+':'+String(Math.floor(min%60)).padStart(2,'0')+' h';
 function adminLog(){const L=Object.values(S.log).sort((a,b)=>b.ts-a.ts).slice(0,12);return `<div class="sec"><h2>Änderungsprotokoll</h2><span>wer, wann, was</span></div><div class="vlist">${L.map(l=>`<div class="row"><div class="grow"><div class="t">${esc(l.text)}</div><div class="m">${esc(l.who)} · ${dt(l.ts)}</div></div></div>`).join('')||'<div class="empty">Noch keine Änderungen. Jede Einstellung wird hier mit Person und Zeit protokolliert.</div>'}</div>
- <div class="sec"><h2>Testdaten</h2></div><div class="vlist"><div class="row"><div class="grow"><div class="t">Demo zurücksetzen</div><div class="m">Lädt alle Beispielfahrzeuge, Rückfragen und Personen neu.</div></div><button class="btn sm r" data-act="reset">Zurücksetzen</button></div></div>`}
+ <div class="sec"><h2>Testdaten</h2></div><div class="vlist"><div class="row"><div class="grow"><div class="t">Demo zurücksetzen</div><div class="m">Lädt alle Beispielfahrzeuge und Rückfragen neu. Registrierte Mitarbeiter bleiben erhalten.</div></div><button class="btn sm r" data-act="reset">Zurücksetzen</button></div></div>`}
 
 // ---------- Sheets (Ebene: Details) ----------
 let stack=[];
@@ -610,6 +630,11 @@ function stopMic(){if(dict&&micLive)dict.stop().catch(()=>{})}
 document.addEventListener('click',e=>{
  const b=e.target.closest('button,[data-akte]');if(!b)return;const ds=b.dataset;
  if(ds.enter){const[r,p]=ds.enter.split('|');snoozed=new Set();sess.r=r;sess.p=p;sess.loc='alle';saveSess();closeAll();render();return}
+ if(ds.regrole){const k=ds.regrole;reg.roles=reg.roles.includes(k)?reg.roles.filter(x=>x!==k):reg.roles.concat(k);renderRegister();return}
+ if(ds.regloc){reg.loc=ds.regloc;renderRegister();return}
+ if(ds.pick){sess.p=ds.pick;sess.out=true;sess.r=null;snoozed=new Set();saveSess();render();return}
+ if(ds.role){sess.r=ds.role;sess.loc='alle';snoozed=new Set();saveSess();closeAll();render();return}
+ if(ds.addrole){const u=me();u.roles.push(ds.addrole);put('staff',u);return}
  if(ds.tile!==undefined){const t=tilesCache[+ds.tile];if(t)t.open();return}
  if(ds.akte){if(b.closest('#pop'))hidePop();openAkte(ds.akte);return}
  if(ds.openask){showAskPop(ds.openask);return}
@@ -640,6 +665,13 @@ document.addEventListener('click',e=>{
  const acts={
   home:()=>{closeAll();hidePop();window.scrollTo(0,0)},close:closeAll,back,
   switch:()=>{sess.r=null;saveSess();closeAll();render()},
+  logout:()=>{sess.p=null;sess.r=null;sess.out=true;saveSess();render()},
+  register:()=>{const name=$('#rg-name').value.trim();if(!name){toast('Bitte deinen Namen eingeben');return}if(!reg.roles.length){toast('Bitte mindestens eine Rolle antippen');return}
+   const all=Object.values(S.staff);let p=all.find(x=>!x.real&&x.roles.includes(reg.roles[0])&&x.loc===reg.loc)||all.find(x=>!x.real&&x.roles.includes(reg.roles[0]));
+   if(p){const old=p.name;p.name=name;p.roles=Array.from(new Set(reg.roles.concat(p.roles.filter(r=>reg.roles.includes(r)))));p.loc=reg.loc;p.real=true;p.uid=myUid||null;p.points=0;p.done=0;p.checkin=null;p.workedMin=0;put('staff',p);toast('Willkommen! Du übernimmst die Beispiel-Aufgaben von '+old)}
+   else{p={id:uid('s'),name,roles:reg.roles.slice(),loc:reg.loc,real:true,uid:myUid||null,points:0,done:0,doneDay:today(),fast:0,checkin:null,workedMin:0,noRework:0};put('staff',p);toast('Willkommen bei Torque Trade!')}
+   S.cfg&&log('Registriert: '+name+' als '+reg.roles.map(r=>ROLES[r].n).join(', '));
+   sess.p=p.id;sess.out=false;sess.r=p.roles.length===1?p.roles[0]:null;saveSess();reg={roles:[],loc:'nord'};render()},
   admin:()=>{sess.r='admin';saveSess();closeAll();render()},
   checkin:()=>{const u=me();if(u.checkin){u.workedMin+=(Date.now()-u.checkin)/MIN;u.checkin=null;toast('Ausgecheckt. Offene Aufgaben bleiben für morgen sichtbar.')}else{u.checkin=Date.now();toast('Eingecheckt um '+hm(u.checkin)+'. Gesamtarbeitszeit läuft.')}put('staff',u)},
   need:needSheet,
@@ -677,6 +709,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){if($('#pop').classL
 
 // ---------- Start ----------
 loadLocal();render();connect();
+(async()=>{try{if(window.claude&&window.claude.use){const us=await window.claude.use('user');if(us){myUid=await us.id();render()}}}catch(e){}})();
 }
 </script>
 </body>
